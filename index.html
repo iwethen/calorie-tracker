@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Active Calories</title>
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Calories">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c2430;
+    --line: #283041;
+    --ink: #e8edf4;
+    --muted: #7d8aa0;
+    --ember: #ff5a3c;
+    --ember-soft: #ff7a5c;
+    --gold: #ffc24b;
+    --good: #3ddc97;
+    --grid: #232c3b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(255,90,60,0.10), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    padding: 28px 18px 60px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase;
+    color: var(--ember-soft); font-weight: 700; margin-bottom: 8px;
+  }
+  h1 {
+    font-size: clamp(30px, 7vw, 46px); line-height: 0.95; font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  h1 .kcal { color: var(--ember); font-style: italic; }
+  .sub { color: var(--muted); margin-top: 10px; font-size: 14px; }
+  .sync {
+    display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700;
+    padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line);
+    vertical-align: middle; letter-spacing: .02em;
+  }
+  .sync.ok  { color: var(--good); border-color: rgba(61,220,151,.4); }
+  .sync.wait{ color: var(--gold); border-color: rgba(255,194,75,.4); }
+  .sync.err { color: var(--ember); border-color: rgba(255,90,60,.4); }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 20px; margin-bottom: 18px;
+  }
+
+  /* week nav */
+  .weeknav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .weeknav .label { font-weight: 700; font-size: 15px; }
+  .weeknav .range { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .nav-btn {
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+    width: 38px; height: 38px; border-radius: 10px; font-size: 18px; cursor: pointer;
+    display: grid; place-items: center; transition: .15s;
+  }
+  .nav-btn:hover:not(:disabled) { border-color: var(--ember); color: var(--ember); }
+  .nav-btn:disabled { opacity: .3; cursor: not-allowed; }
+
+  /* stat row */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .stat .n { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .stat .n small { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .stat .t { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin-top: 4px; }
+  .stat.peak .n { color: var(--gold); }
+  .stat.total .n { color: var(--ember); }
+
+  /* chart */
+  .chart { display: flex; align-items: flex-end; gap: 8px; height: 190px; margin-top: 8px; padding-top: 18px; }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; height: 100%; cursor: pointer; }
+  .bar-track { flex: 1; width: 100%; display: flex; align-items: flex-end; border-radius: 8px 8px 0 0; position: relative; }
+  .bar {
+    width: 100%; border-radius: 7px 7px 2px 2px;
+    background: linear-gradient(180deg, var(--ember-soft), var(--ember));
+    min-height: 3px; transition: height .35s cubic-bezier(.2,.8,.2,1);
+    position: relative;
+  }
+  .bar.today { box-shadow: 0 0 0 2px var(--gold) inset; }
+  .bar .val {
+    position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap; opacity: 0;
+    transition: .15s;
+  }
+  .bar-col:hover .bar .val { opacity: 1; }
+  .bar.active .val { opacity: 1; }
+  .bar-day { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .bar-day.today { color: var(--gold); }
+
+  /* goal line */
+  .goalrow { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .goalrow input {
+    width: 90px; background: var(--panel-2); border: 1px solid var(--line);
+    color: var(--ink); border-radius: 8px; padding: 7px 9px; font-size: 13px;
+  }
+  .goalrow input:focus { outline: none; border-color: var(--ember); }
+
+  /* day list / entry */
+  .daylist { display: flex; flex-direction: column; gap: 6px; }
+  .dayrow {
+    display: flex; align-items: center; gap: 12px; padding: 11px 12px;
+    border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2);
+  }
+  .dayrow.is-today { border-color: var(--gold); }
+  .dayrow .dname { width: 64px; font-weight: 700; font-size: 14px; }
+  .dayrow .dname span { display: block; font-size: 11px; color: var(--muted); font-weight: 500; }
+  .dayrow input.kc {
+    flex: 1; background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 9px; padding: 10px 12px; font-size: 15px; font-weight: 600; text-align: right;
+  }
+  .dayrow input.kc:focus { outline: none; border-color: var(--ember); }
+  .dayrow .unit { color: var(--muted); font-size: 13px; width: 34px; }
+  .dayrow .meter { width: 46px; height: 6px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+  .dayrow .meter i { display: block; height: 100%; background: var(--good); border-radius: 4px; }
+
+  /* add entry */
+  .addrow { display: flex; align-items: flex-end; gap: 12px; }
+  .addfield { display: flex; flex-direction: column; gap: 6px; }
+  .addfield.grow { flex: 1; }
+  .addfield label { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 600; }
+  .addfield input {
+    background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 9px; padding: 11px 12px; font-size: 15px; font-weight: 600;
+  }
+  .addfield input:focus { outline: none; border-color: var(--ember); }
+  .addfield input[type="date"] { color-scheme: dark; }
+  .add-btn {
+    background: linear-gradient(180deg, var(--ember-soft), var(--ember));
+    border: none; color: #fff; font-weight: 700; font-size: 15px;
+    padding: 12px 22px; border-radius: 9px; cursor: pointer; transition: .15s;
+  }
+  .add-btn:hover { filter: brightness(1.08); }
+  .add-btn:active { transform: translateY(1px); }
+  .addhint { margin-top: 12px; font-size: 13px; color: var(--muted); min-height: 18px; }
+  .addhint b { color: var(--good); }
+
+  .footnote { text-align: center; color: var(--muted); font-size: 12px; margin-top: 22px; line-height: 1.6; }
+  .footnote button { background: none; border: none; color: var(--ember); cursor: pointer; font-size: 12px; text-decoration: underline; }
+
+  /* diagnostics */
+  .diag-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .diag-title { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .diag-run {
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+    font-size: 13px; font-weight: 700; padding: 8px 16px; border-radius: 9px; cursor: pointer; transition:.15s;
+  }
+  .diag-run:hover { border-color: var(--ember); color: var(--ember); }
+  .diag-run:disabled { opacity: .5; cursor: progress; }
+  .diag-body { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .diag-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .diag-row:last-child { border-bottom: none; }
+  .diag-row .lbl { color: var(--ink); }
+  .diag-row .ms { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ms.fast { color: var(--good); }
+  .ms.mid  { color: var(--gold); }
+  .ms.slow { color: var(--ember); }
+  .diag-verdict { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); font-size: 13px; line-height: 1.55; }
+
+  @media (max-width: 480px) {
+    .stat .n { font-size: 21px; }
+    .addrow { flex-wrap: wrap; }
+    .addfield:not(.grow) { flex: 1; }
+    .add-btn { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Weekly Training Burn</div>
+    <h1>Active <span class="kcal">calories</span></h1>
+    <p class="sub">Log what you burn each day. Track the trend week over week. <span class="sync" id="syncStatus">…</span></p>
+  </header>
+
+  <div class="card">
+    <div class="weeknav">
+      <button class="nav-btn" id="prevWeek">‹</button>
+      <div style="text-align:center">
+        <div class="label" id="weekLabel">This week</div>
+        <div class="range" id="weekRange"></div>
+      </div>
+      <button class="nav-btn" id="nextWeek">›</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="stats">
+      <div class="stat total"><div class="n" id="sTotal">0<small> kcal</small></div><div class="t">Week total</div></div>
+      <div class="stat"><div class="n" id="sAvg">0<small> kcal</small></div><div class="t">Daily avg</div></div>
+      <div class="stat peak"><div class="n" id="sPeak">—</div><div class="t">Best day</div></div>
+    </div>
+    <div class="chart" id="chart"></div>
+    <div class="goalrow">
+      <span>Daily goal</span>
+      <input type="number" id="goal" min="0" step="50" placeholder="500">
+      <span id="goalHit"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="addrow">
+      <div class="addfield">
+        <label for="addDate">Date</label>
+        <input type="date" id="addDate">
+      </div>
+      <div class="addfield grow">
+        <label for="addVal">Active calories</label>
+        <input type="number" id="addVal" min="0" step="10" inputmode="numeric" placeholder="0">
+      </div>
+      <button class="add-btn" id="addBtn">Save</button>
+    </div>
+    <div class="addhint" id="addHint"></div>
+  </div>
+
+  <div class="card" id="diagCard">
+    <div class="diag-head">
+      <span class="diag-title">⏱ Sync diagnostics</span>
+      <button class="diag-run" id="diagRun">Run test</button>
+    </div>
+    <div class="diag-body" id="diagBody">
+      Tap <b>Run test</b> to measure real round-trip times to your database.
+    </div>
+  </div>
+
+  <p class="footnote">
+    Synced to the cloud — open on any device to see the same data.<br>
+    <button id="resetBtn">Clear all saved data</button>
+  </p>
+</div>
+
+<script>
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DAYS_FULL = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+
+// ---- date helpers (week starts Monday) ----
+function startOfWeek(d){
+  const x = new Date(d); x.setHours(0,0,0,0);
+  const day = (x.getDay()+6)%7; // Mon=0
+  x.setDate(x.getDate()-day); return x;
+}
+function fmtKey(d){ return d.toISOString().slice(0,10); }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+function fmtRange(s){
+  const e = addDays(s,6);
+  const o = {month:"short", day:"numeric"};
+  return s.toLocaleDateString(undefined,o)+" – "+e.toLocaleDateString(undefined,o)+", "+e.getFullYear();
+}
+
+// ---- Supabase config ----
+const SB_URL = "https://iivwaiadsgtbcmzagudu.supabase.co";
+const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpdndhaWFkc2d0YmNtemFndWR1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0NDg0ODIsImV4cCI6MjA5NzAyNDQ4Mn0.3NCjXxLArbBGtz1gX2RRZKlhOjIpG5Arm0kf4ZOtbAY";
+const SB_HEADERS = { "apikey": SB_KEY, "Authorization": "Bearer "+SB_KEY, "Content-Type": "application/json" };
+
+const STORE = "activeCalories.v1";          // local cache (state)
+const OUTBOX = "activeCalories.outbox.v1";  // pending writes not yet confirmed
+
+let state = { entries:{}, goal:500 };
+// outbox: { "calorie:<day>": {type:'cal', day, kcal|null}, "goal": {type:'goal', goal} }
+let outbox = {};
+let flushing = false;
+let lastPull = 0;
+
+function setStatus(s, kind){
+  const el = document.getElementById("syncStatus");
+  if(!el) return;
+  el.textContent = s;
+  el.className = "sync " + (kind||"");
+}
+function cacheLocal(){
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch(e){}
+}
+function cacheOutbox(){
+  try { localStorage.setItem(OUTBOX, JSON.stringify(outbox)); } catch(e){}
+}
+const pendingDays = ()=> new Set(
+  Object.values(outbox).filter(o=>o.type==='cal').map(o=>o.day)
+);
+const hasPending = ()=> Object.keys(outbox).length>0;
+
+// ---- pull latest from server, merge, re-render (skips locally-pending days) ----
+async function pull(reason){
+  if (!navigator.onLine){ setStatus("Offline","err"); return; }
+  try {
+    const [cRes, sRes] = await Promise.all([
+      fetch(SB_URL+"/rest/v1/calories?select=day,kcal", { headers: SB_HEADERS, cache:"no-store" }),
+      fetch(SB_URL+"/rest/v1/settings?id=eq.1&select=goal", { headers: SB_HEADERS, cache:"no-store" })
+    ]);
+    if(!cRes.ok) throw new Error("calories "+cRes.status);
+    const rows = await cRes.json();
+    const keep = pendingDays();               // don't clobber unsynced local edits
+    const merged = {};
+    rows.forEach(r=>{ if(!keep.has(r.day)) merged[r.day]=r.kcal; });
+    keep.forEach(d=>{ if(state.entries[d]) merged[d]=state.entries[d]; });
+    state.entries = merged;
+    if(sRes.ok){
+      const s = await sRes.json();
+      if(s.length && !outbox.goal) state.goal = s[0].goal;
+    }
+    cacheLocal();
+    lastPull = Date.now();
+    setStatus(hasPending()?"Saving…":"Synced", hasPending()?"wait":"ok");
+    if (typeof render === "function") render();
+    refreshAddPrefill();
+  } catch(e){
+    setStatus("Offline — local only","err");
+  }
+}
+
+// ---- flush outbox to server, with retry ----
+async function flush(){
+  if (flushing) return;
+  if (!hasPending()){ setStatus("Synced","ok"); return; }
+  if (!navigator.onLine){ setStatus("Pending — offline","err"); return; }
+  flushing = true;
+  setStatus("Saving…","wait");
+  try {
+    for (const key of Object.keys(outbox)){
+      const op = outbox[key];
+      if (op.type === "cal"){
+        if (op.kcal && op.kcal>0){
+          const res = await fetch(SB_URL+"/rest/v1/calories", {
+            method:"POST",
+            headers:{...SB_HEADERS, "Prefer":"resolution=merge-duplicates"},
+            body: JSON.stringify({ day: op.day, kcal: op.kcal })
+          });
+          if(!res.ok) throw new Error("cal "+res.status);
+        } else {
+          const res = await fetch(SB_URL+"/rest/v1/calories?day=eq."+op.day, {
+            method:"DELETE", headers: SB_HEADERS
+          });
+          if(!res.ok && res.status!==404) throw new Error("del "+res.status);
+        }
+      } else if (op.type === "goal"){
+        const res = await fetch(SB_URL+"/rest/v1/settings", {
+          method:"POST",
+          headers:{...SB_HEADERS, "Prefer":"resolution=merge-duplicates"},
+          body: JSON.stringify({ id:1, goal: op.goal })
+        });
+        if(!res.ok) throw new Error("goal "+res.status);
+      }
+      delete outbox[key];      // confirmed
+      cacheOutbox();
+    }
+    setStatus("Synced","ok");
+  } catch(e){
+    setStatus("Retrying…","wait");
+    setTimeout(()=>{ flushing=false; flush(); }, 4000);  // backoff retry
+    flushing=false;
+    return;
+  }
+  flushing = false;
+}
+
+// ---- initial load ----
+async function load(){
+  try { const c = localStorage.getItem(STORE); if(c) state = JSON.parse(c); } catch(e){}
+  try { const o = localStorage.getItem(OUTBOX); if(o) outbox = JSON.parse(o)||{}; } catch(e){}
+  if(!state.entries) state.entries={};
+  if(state.goal==null) state.goal=500;
+  setStatus("Syncing…","wait");
+  await pull("load");
+  flush();
+}
+
+// ---- queue a day write (optimistic) ----
+const dayTimers = {};
+function saveDay(day){
+  cacheLocal();
+  const v = state.entries[day] || null;
+  outbox["calorie:"+day] = { type:"cal", day, kcal: v };
+  cacheOutbox();
+  setStatus("Saving…","wait");
+  clearTimeout(dayTimers[day]);
+  dayTimers[day] = setTimeout(()=>flush(), 250);
+}
+
+// ---- queue goal write (optimistic) ----
+let goalTimer=null;
+function saveGoal(){
+  cacheLocal();
+  outbox.goal = { type:"goal", goal: state.goal };
+  cacheOutbox();
+  setStatus("Saving…","wait");
+  clearTimeout(goalTimer);
+  goalTimer=setTimeout(()=>flush(), 400);
+}
+
+async function wipe(){
+  outbox = {}; cacheOutbox();
+  try { localStorage.removeItem(STORE); } catch(e){}
+  setStatus("Clearing…","wait");
+  try {
+    await fetch(SB_URL+"/rest/v1/calories?day=gte.1900-01-01", { method:"DELETE", headers: SB_HEADERS });
+    setStatus("Synced","ok");
+  } catch(e){ setStatus("Clear failed online","err"); }
+}
+
+// placeholder; reassigned after add-entry section is set up
+let refreshAddPrefill = ()=>{};
+
+// ---- auto-refresh triggers ----
+document.addEventListener("visibilitychange", ()=>{
+  if (document.visibilityState === "visible"){ flush(); pull("focus"); }
+});
+window.addEventListener("focus", ()=>{ if(Date.now()-lastPull>3000){ pull("winfocus"); } });
+window.addEventListener("online", ()=>{ setStatus("Back online","wait"); flush(); pull("online"); });
+window.addEventListener("offline", ()=> setStatus("Offline","err"));
+setInterval(()=>{ if(document.visibilityState==="visible"){ flush(); pull("poll"); } }, 30000);
+
+// ---- view state ----
+let viewStart = startOfWeek(new Date());
+const thisWeekStart = startOfWeek(new Date());
+const todayKey = fmtKey(new Date());
+
+function weekKeys(){ return DAYS.map((_,i)=>fmtKey(addDays(viewStart,i))); }
+function val(k){ return state.entries[k]||0; }
+
+function render(){
+  const keys = weekKeys();
+  const vals = keys.map(val);
+  const total = vals.reduce((a,b)=>a+b,0);
+  const logged = vals.filter(v=>v>0).length;
+  const avg = logged? Math.round(total/logged) : 0;
+  const max = Math.max(...vals, state.goal, 1);
+  const peakIdx = vals.indexOf(Math.max(...vals));
+
+  // labels
+  const isThis = +viewStart === +thisWeekStart;
+  const diffWeeks = Math.round((+viewStart - +thisWeekStart)/(7*864e5));
+  document.getElementById("weekLabel").textContent =
+    isThis ? "This week" : diffWeeks===-1 ? "Last week" : diffWeeks===1 ? "Next week"
+    : (diffWeeks<0? Math.abs(diffWeeks)+" weeks ago" : "In "+diffWeeks+" weeks");
+  document.getElementById("weekRange").textContent = fmtRange(viewStart);
+  document.getElementById("nextWeek").disabled = isThis;
+
+  // stats
+  document.getElementById("sTotal").innerHTML = total.toLocaleString()+"<small> kcal</small>";
+  document.getElementById("sAvg").innerHTML = avg.toLocaleString()+"<small> kcal</small>";
+  document.getElementById("sPeak").innerHTML = Math.max(...vals)>0
+    ? DAYS[peakIdx]+" <small>"+Math.max(...vals).toLocaleString()+"</small>" : "—";
+
+  // chart
+  const chart = document.getElementById("chart");
+  chart.innerHTML = "";
+  keys.forEach((k,i)=>{
+    const v = vals[i];
+    const h = Math.round((v/max)*100);
+    const col = document.createElement("div");
+    col.className = "bar-col";
+    col.innerHTML = `
+      <div class="bar-track">
+        <div class="bar ${k===todayKey?'today':''}" style="height:${v?h:2}%">
+          <span class="val">${v||0}</span>
+        </div>
+      </div>
+      <div class="bar-day ${k===todayKey?'today':''}">${DAYS[i]}</div>`;
+    chart.appendChild(col);
+  });
+
+  // goal hits
+  const hits = vals.filter(v=>v>=state.goal && v>0).length;
+  document.getElementById("goalHit").textContent =
+    state.goal>0 ? `· hit on ${hits}/7 days` : "";
+  document.getElementById("goal").value = state.goal||"";
+}
+
+// update stats + chart bars live (no full re-render)
+function updateLive(){
+  const keys = weekKeys();
+  const vals = keys.map(val);
+  const total = vals.reduce((a,b)=>a+b,0);
+  const logged = vals.filter(v=>v>0).length;
+  const avg = logged? Math.round(total/logged):0;
+  const max = Math.max(...vals, state.goal,1);
+  document.getElementById("sTotal").innerHTML = total.toLocaleString()+"<small> kcal</small>";
+  document.getElementById("sAvg").innerHTML = avg.toLocaleString()+"<small> kcal</small>";
+  const peak = Math.max(...vals);
+  document.getElementById("sPeak").innerHTML = peak>0
+    ? DAYS[vals.indexOf(peak)]+" <small>"+peak.toLocaleString()+"</small>":"—";
+  document.querySelectorAll("#chart .bar-col").forEach((col,i)=>{
+    const v=vals[i]; const h=Math.round(v/max*100);
+    const bar=col.querySelector(".bar");
+    bar.style.height=(v?h:2)+"%";
+    bar.querySelector(".val").textContent=v||0;
+  });
+}
+
+// ---- add entry ----
+const addDate = document.getElementById("addDate");
+const addVal = document.getElementById("addVal");
+const addHint = document.getElementById("addHint");
+addDate.value = todayKey;
+addDate.max = todayKey;
+
+function prefillFromDate(){
+  const k = addDate.value;
+  if(!k) return;
+  const existing = state.entries[k];
+  addVal.value = existing || "";
+  addHint.innerHTML = existing
+    ? `${existing.toLocaleString()} kcal already logged for this day — saving overwrites it.`
+    : "";
+}
+addDate.addEventListener("change", prefillFromDate);
+
+// called after a background pull: only refresh the value if the user
+// isn't actively editing it, so incoming sync never eats their typing
+refreshAddPrefill = function(){
+  if (document.activeElement === addVal) return;   // don't disturb active typing
+  const k = addDate.value;
+  if(!k) return;
+  const existing = state.entries[k];
+  // only overwrite if not mid-edit and value actually differs
+  if (String(existing||"") !== addVal.value){
+    addVal.value = existing || "";
+  }
+};
+
+function commitEntry(){
+  const k = addDate.value;
+  if(!k){ addHint.textContent = "Pick a date first."; return; }
+  const n = parseInt(addVal.value,10);
+  if(n>0) state.entries[k]=n; else delete state.entries[k];
+  saveDay(k);
+  // jump the view to the week of the saved date
+  viewStart = startOfWeek(new Date(k+"T00:00:00"));
+  render();
+  const d = new Date(k+"T00:00:00");
+  const nice = d.toLocaleDateString(undefined,{weekday:"long", month:"short", day:"numeric"});
+  addHint.innerHTML = n>0
+    ? `Saved <b>${n.toLocaleString()} kcal</b> for ${nice}.`
+    : `Cleared entry for ${nice}.`;
+}
+document.getElementById("addBtn").onclick = commitEntry;
+addVal.addEventListener("keydown", e=>{ if(e.key==="Enter") commitEntry(); });
+
+document.getElementById("prevWeek").onclick = ()=>{ viewStart=addDays(viewStart,-7); render(); };
+document.getElementById("nextWeek").onclick = ()=>{ viewStart=addDays(viewStart,7); render(); };
+document.getElementById("goal").addEventListener("input", e=>{
+  state.goal = parseInt(e.target.value,10)||0; saveGoal(); updateLive();
+  const keys=weekKeys(), vals=keys.map(val);
+  const hits=vals.filter(v=>v>=state.goal&&v>0).length;
+  document.getElementById("goalHit").textContent = state.goal>0?`· hit on ${hits}/7 days`:"";
+});
+document.getElementById("resetBtn").onclick = async ()=>{
+  if(!confirm("Clear all saved calorie data? This can't be undone.")) return;
+  state = { entries:{}, goal:500 };
+  await wipe();
+  viewStart = startOfWeek(new Date());
+  addDate.value = todayKey;
+  prefillFromDate();
+  render();
+};
+
+// ---- diagnostics ----
+function msClass(ms){ return ms<150?"fast":ms<500?"mid":"slow"; }
+async function timeIt(fn){
+  const t0 = performance.now();
+  let ok = true;
+  try { await fn(); } catch(e){ ok = false; }
+  return { ms: Math.round(performance.now()-t0), ok };
+}
+async function runDiagnostics(){
+  const btn = document.getElementById("diagRun");
+  const body = document.getElementById("diagBody");
+  btn.disabled = true; btn.textContent = "Testing…";
+  body.innerHTML = "Running probes…";
+
+  const probeDay = "1901-01-01"; // throwaway date, cleaned up after
+  const results = [];
+
+  // 1. connection latency — tiny HEAD
+  const head = await timeIt(()=>fetch(SB_URL+"/rest/v1/calories?select=day&limit=1",
+    { method:"HEAD", headers:{...SB_HEADERS, "Prefer":"count=exact"}, cache:"no-store" }));
+  results.push(["Connection (HEAD)", head]);
+
+  // 2. cold read of full table (what load() does)
+  const read1 = await timeIt(()=>fetch(SB_URL+"/rest/v1/calories?select=day,kcal",
+    { headers: SB_HEADERS, cache:"no-store" }).then(r=>r.json()));
+  results.push(["First read (full table)", read1]);
+
+  // 3. warm read — immediately again, shows cold-start effect
+  const read2 = await timeIt(()=>fetch(SB_URL+"/rest/v1/calories?select=day,kcal",
+    { headers: SB_HEADERS, cache:"no-store" }).then(r=>r.json()));
+  results.push(["Second read (warm)", read2]);
+
+  // 4. write (upsert)
+  const write = await timeIt(()=>fetch(SB_URL+"/rest/v1/calories",
+    { method:"POST", headers:{...SB_HEADERS,"Prefer":"resolution=merge-duplicates"},
+      body: JSON.stringify({ day: probeDay, kcal: 1 }) }));
+  results.push(["Write (upsert)", write]);
+
+  // 5. delete (cleanup probe row)
+  const del = await timeIt(()=>fetch(SB_URL+"/rest/v1/calories?day=eq."+probeDay,
+    { method:"DELETE", headers: SB_HEADERS }));
+  results.push(["Delete (cleanup)", del]);
+
+  // render rows
+  body.innerHTML = results.map(([label, r])=>{
+    if(!r.ok) return `<div class="diag-row"><span class="lbl">${label}</span><span class="ms slow">failed</span></div>`;
+    return `<div class="diag-row"><span class="lbl">${label}</span><span class="ms ${msClass(r.ms)}">${r.ms} ms</span></div>`;
+  }).join("");
+
+  // verdict
+  const anyFail = results.some(([,r])=>!r.ok);
+  const r1 = read1.ms, r2 = read2.ms, w = write.ms, c = head.ms;
+  let verdict = "";
+  if(anyFail){
+    verdict = "⚠️ One or more requests failed. That usually means the table policies aren't set (re-run the SQL), or the network blocked the request. Sluggishness here is errors + retries, not a slow database.";
+  } else if(r1 > 1500 && r2 < r1*0.5){
+    verdict = `❄️ <b>Cold start.</b> First read took ${r1}ms but the warm read dropped to ${r2}ms. Your free project was paused from inactivity — the first hit wakes it, then it's fast. That's the sluggishness. Fix: a small keep-alive ping, or just accept the one-time first-load delay.`;
+  } else if(c > 400){
+    verdict = `🌍 <b>High base latency (${c}ms just to connect).</b> Even an empty request is slow, so it's the network path, not the app. Double-check the project region is actually EU and you're not on a VPN routing elsewhere.`;
+  } else if(w > 800 || r2 > 800){
+    verdict = `🐢 <b>Steady-state requests are genuinely slow</b> (~${Math.max(w,r2)}ms warm). Not cold-start. A local-first rebuild won't change these numbers but will hide them — the UI becomes instant and these run silently in the background.`;
+  } else {
+    verdict = `✅ <b>Database is fast</b> (warm read ${r2}ms, write ${w}ms). The sluggish *feel* is the app waiting on the network before updating the UI, plus the 30s full re-render poll. A local-first rebuild makes every action instant — the right fix, no provider change needed.`;
+  }
+  body.innerHTML += `<div class="diag-verdict">${verdict}</div>`;
+
+  btn.disabled = false; btn.textContent = "Run again";
+}
+document.getElementById("diagRun").onclick = runDiagnostics;
+
+(async ()=>{ await load(); prefillFromDate(); render(); })();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
